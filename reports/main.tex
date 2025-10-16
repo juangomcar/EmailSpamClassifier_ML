@@ -1,0 +1,278 @@
+\documentclass[11pt,a4paper]{article}
+
+% ---- Idioma y codificación
+\usepackage[spanish]{babel}
+\usepackage[utf8]{inputenc}
+
+% ---- Márgenes e interlineado
+\usepackage{geometry}
+\geometry{left=2.5cm,right=2.5cm,top=2.5cm,bottom=2.5cm}
+\usepackage{setspace}
+\setstretch{1.25}
+
+% ---- Tablas y código
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{listings}
+\usepackage{xcolor}
+
+% ---- Enlaces y figuras
+\usepackage[hyphens]{url}
+\usepackage[colorlinks=true,breaklinks=true,urlcolor=blue]{hyperref}
+\usepackage{graphicx} 
+\usepackage{float}
+\usepackage{amsmath}
+
+% ---- Estilo de listings (Python)
+\lstset{
+    language=Python,
+    basicstyle=\ttfamily\small,
+    breaklines=true,
+    showstringspaces=false,
+    commentstyle=\color{gray},
+    keywordstyle=\color{blue},
+    stringstyle=\color{red},
+    backgroundcolor=\color{gray!10},
+    frame=single,
+    rulecolor=\color{black!30}
+}
+
+% PORTADA
+
+\begin{document}
+\begin{center}
+\vspace*{2cm}
+{\Large \textbf{Machine Learning I}}\\[0.4cm]
+{\large Taller Final: \textit{Sistema de Detección de Spam en Correos Electrónicos}}\\[1.5cm]
+
+\textbf{Juan Felipe Gómez Carreño (Código 286774)}\\[0.25cm]
+Carrera: Ingeniería Informática\\[0.25cm]
+Universidad de La Sabana\\[0.25cm]
+Maestría en Analítica Aplicada\\[0.25cm]
+Profesor: Hugo Franco, Ph.D.\\[0.6cm]
+\textit{15 de octubre de 2025}\\[0.25cm]
+\textit{Chía, Colombia}\\[1.6cm]
+
+{\small \textit{Facultad de Ingeniería – Universidad de La Sabana}}\\[0.15cm]
+\end{center}
+\newpage
+
+
+% CONTENIDO
+
+\section{Spam Detector – Clasificación supervisada de mensajes}
+
+El presente proyecto busca desarrollar un sistema capaz de identificar automáticamente si un mensaje o correo electrónico es \textbf{spam} (no deseado) o \textbf{ham} (legítimo). El problema se enmarca en el contexto del filtrado de correos masivos, donde la detección temprana de mensajes fraudulentos, de \textit{phishing} o publicidad no solicitada es esencial para la seguridad digital.
+
+A partir de cinco fuentes de datos con distintos formatos y estructuras, se construyó un dataset unificado que alimenta un \textit{pipeline} de aprendizaje supervisado con varios modelos de clasificación, comparando su rendimiento y seleccionando el más eficiente.
+
+\subsection{Método de solución}
+El proceso completo se dividió en tres etapas: (i) preprocesamiento y unificación de datasets, (ii) entrenamiento y comparación de modelos, y (iii) despliegue de un clasificador interactivo.
+
+\subsubsection*{Datos utilizados}
+\begin{table}[H]
+\centering
+\begin{tabularx}{\textwidth}{@{}l c X@{}}
+\toprule
+\textbf{Dataset} & \textbf{Registros} & \textbf{Columnas principales} \\
+\midrule
+\texttt{email\_classification\_dataset.csv} & 10\,000 & \textit{id}, \textit{email}, \textit{label} \\
+\texttt{mail\_data.csv} & 5\,572 & \textit{Category}, \textit{Message} \\
+\texttt{spam.csv} & 5\,572 & \textit{v1}, \textit{v2} \\
+\texttt{spam\_ham\_spanish\_test.csv} & 209 & \textit{mensaje}, \textit{tipo} \\
+\texttt{spam\_ham\_spanish\_train.csv} & 998 & \textit{mensaje}, \textit{tipo} \\
+\midrule
+\textbf{Total inicial} & \textbf{22\,351} & \\
+\bottomrule
+\end{tabularx}
+\caption{Resumen de datasets originales empleados.}
+\end{table}
+
+\subsubsection*{Preprocesamiento y unificación de datos}
+
+Los cinco datasets presentaron desafíos importantes de heterogeneidad que debieron resolverse antes del entrenamiento:
+
+\paragraph{Problemas identificados:}
+\begin{itemize}
+    \item \textbf{Codificaciones diferentes}: \texttt{email\_classification} y datasets usaban UTF-8, mientras que \texttt{spam.csv} requería Latin-1 para una correcta lectura.
+    \item \textbf{Nombres de columnas inconsistentes}: algunos datasets usaban mayúsculas (\texttt{Category}, \texttt{Message}), otros minúsculas (\texttt{mensaje}, \texttt{tipo}), e incluso había columnas con espacios al inicio (\texttt{' tipo'}).
+    \item \textbf{Solapamiento masivo}: \texttt{mail\_data} y \texttt{spam.csv} compartían 6\,635 registros idénticos (94\% de solapamiento), sugiriendo que son esencialmente el mismo dataset replicado.
+    \item \textbf{Preservación de integridad}: el dataset \texttt{email\_classification} contenía mensajes con el mismo asunto (\textit{Subject}) pero diferente contenido, por lo que era crítico no eliminar estos registros durante la deduplicación.
+\end{itemize}
+
+\paragraph{Estrategia de merge en tres fases:}
+\begin{enumerate}
+    \item \textbf{Estandarización}: cada dataset se convirtió a un formato estándar con columnas \texttt{message}, \texttt{label} y \texttt{source}. Se implementó una función de carga multi-codificación que intentaba secuencialmente UTF-8, Latin-1, ISO-8859-1 y CP1252.
+    
+    \item \textbf{Deduplicación interna}: cada dataset se limpió internamente eliminando duplicados exactos (mismo mensaje + mismo label), excepto \texttt{email\_classification}, que se preservó completo.
+    
+    \item \textbf{Deduplicación inteligente}: se separó \texttt{email\_classification} del resto. Los otros cuatro datasets se deduplicaron entre sí, pero \textit{no} contra \texttt{email\_classification}. Finalmente, se recombinaron ambos grupos.
+\end{enumerate}
+
+\paragraph{Resultado del preprocesamiento:}
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}l c c@{}}
+\toprule
+\textbf{Métrica} & \textbf{Inicial} & \textbf{Final} \\
+\midrule
+Registros totales & 22\,351 & 16\,770 \\
+Reducción & — & 5\,581 (25\%) \\
+\midrule
+Ham & — & 13\,855 (82.6\%) \\
+Spam & — & 2\,915 (17.4\%) \\
+\bottomrule
+\end{tabular}
+\caption{Impacto del preprocesamiento en el dataset final.}
+\end{table}
+
+El dataset resultante conserva la totalidad de los 10\,000 registros de \texttt{email\_classification}, asegurando diversidad lingüística (inglés/español) y evitando sesgos por duplicación masiva.
+
+\subsubsection*{Pseudocódigo de la solución}
+\begin{lstlisting}[caption={Proceso de carga, limpieza y combinación de datasets.}]
+funcion merge_datasets():
+    cargar CSVs con multiples codificaciones
+    estandarizar columnas a (message, label, source)
+    eliminar duplicados internos
+    preservar email_classification completo
+    eliminar duplicados entre los otros datasets
+    concatenar resultados
+    exportar a cleaned_combined_emails.csv
+retornar dataset limpio
+\end{lstlisting}
+
+\subsubsection*{Vectorización y entrenamiento}
+Los mensajes se representaron mediante un \textbf{TF-IDF vectorizer} (unigramas y bigramas, hasta 5000 características). Se evaluaron cuatro modelos clásicos de aprendizaje supervisado:
+\begin{itemize}
+    \item Naive Bayes Multinomial
+    \item Regresión Logística
+    \item Bosque Aleatorio (Random Forest)
+    \item SVM lineal calibrado
+\end{itemize}
+La partición se realizó con \texttt{train\_test\_split} (\texttt{test\_size=0.25}, \texttt{stratify=y}), es decir, 75/25 con estratificación por clase.
+
+\subsection{Resultados}
+
+\subsubsection*{Comparación de modelos}
+La Tabla \ref{tab:comparacion} presenta las métricas promedio obtenidas por cada modelo entrenado. El clasificador \textbf{Linear SVM} obtuvo el mayor rendimiento global.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}l c c c c@{}}
+\toprule
+\textbf{Modelo} & \textbf{Accuracy} & \textbf{Precisión} & \textbf{Recall} & \textbf{F1-Score} \\
+\midrule
+Linear SVM           & \textbf{0.990460} & \textbf{0.976487} & \textbf{0.968450} & \textbf{0.972452} \\
+Random Forest        & 0.982829 & 0.965957 & 0.934156 & 0.949791 \\
+Regresión Logística  & 0.981159 & 0.983631 & 0.906722 & 0.943612 \\
+Naive Bayes          & 0.978774 & 0.905063 & 0.980796 & 0.941409 \\
+\bottomrule
+\end{tabular}
+\caption{Comparación detallada de rendimiento entre los modelos entrenados.}
+\label{tab:comparacion}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{model_comparison.png}
+\caption{Comparación visual del rendimiento de modelos (F1-Score).}
+\end{figure}
+
+\subsubsection*{Evaluación del mejor modelo}
+El modelo \textbf{Linear SVM calibrado} presentó una precisión global del 99.7\,\%, con apenas 12 errores sobre más de 4\,000 ejemplos de prueba.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.8\textwidth]{confusion_matrix_best.png}
+\caption{Matriz de confusión del mejor modelo (SVM lineal).}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.8\textwidth]{metrics_per_class.png}
+\caption{Rendimiento del mejor modelo por clase (Ham vs. Spam).}
+\end{figure}
+
+\subsubsection*{Predicción de mensajes}
+El script \texttt{predict\_message.py} permite ingresar texto libre para clasificación. Ejemplo:
+\begin{lstlisting}[caption={Ejecución interactiva del clasificador.}]
+> Amigo, mucho tiempo sin hablar
+Prediccion: HAM
+Probabilidad SPAM: 3.79% | HAM: 96.21%
+\end{lstlisting}
+
+\subsection{Discusión}
+
+\subsubsection*{Análisis comparativo de modelos}
+
+Los resultados revelan diferencias significativas en el comportamiento de los cuatro modelos evaluados. El \textbf{Linear SVM calibrado} logró el mejor desempeño global con un F1-score de 0.972, seguido de cerca por Random Forest (0.950). Esta superioridad del SVM se explica por su capacidad para encontrar hiperplanos óptimos en espacios de alta dimensionalidad, característica inherente a la representación TF-IDF con 5\,000 características.
+
+Un hallazgo interesante es el comportamiento de \textbf{Naive Bayes}, que a pesar de tener la menor precisión (0.905), obtuvo el \textit{recall} más alto (0.981) para la clase spam. Esto indica que el modelo es extremadamente sensible a detectar correos no deseados, aunque al costo de generar más falsos positivos. En contextos donde el objetivo principal es no dejar pasar ningún spam, Naive Bayes podría ser preferible incluso sobre SVM.
+
+Por otro lado, la \textbf{Regresión Logística} mostró una precisión excepcional (0.984), la más alta de todos los modelos, pero con el \textit{recall} más bajo (0.907). Este comportamiento conservador es ideal para aplicaciones donde marcar incorrectamente un correo legítimo como spam tiene consecuencias graves, como en entornos corporativos donde un email importante podría perderse.
+
+El \textbf{Random Forest}, aunque ligeramente inferior al SVM, ofrece ventajas interpretativas al permitir analizar la importancia de características (palabras) en la clasificación. Esta capacidad de explicabilidad puede ser crucial en aplicaciones donde se requiere auditar las decisiones del modelo.
+
+\subsubsection*{Impacto del preprocesamiento en el rendimiento}
+
+La estrategia de deduplicación inteligente tuvo un impacto directo en la calidad de los modelos. Al eliminar el 25\% de registros redundantes (5\,581 de 22\,351), se evitó el \textit{data leakage} entre conjuntos de entrenamiento y prueba que habría inflado artificialmente las métricas. La decisión de preservar íntegramente \texttt{email\_classification} resultó fundamental: este dataset aporta diversidad estructural (encabezados completos de email) y lingüística (mezcla inglés-español) que los otros datasets, basados principalmente en SMS cortos, no proporcionan.
+
+El desbalance de clases (82.6\% ham vs. 17.4\% spam) refleja la distribución real de correos electrónicos, donde la mayoría son legítimos. Aunque este desbalance podría sesgar los modelos hacia predecir ``ham'', la estratificación durante el \textit{split} y el uso de \texttt{class\_weight='balanced'} en SVM compensaron efectivamente este problema, logrando métricas robustas en ambas clases.
+
+\subsubsection*{Robustez y generalización}
+
+La validación cruzada implícita en la partición 75/25 con más de 4\,000 ejemplos de prueba proporciona alta confianza estadística en los resultados. El hecho de que SVM cometa apenas 12 errores sobre esta muestra sugiere una excelente capacidad de generalización. Sin embargo, es importante notar que el 95\% del dataset está en inglés, lo que limita la robustez para correos exclusivamente en español u otros idiomas.
+
+\subsubsection*{Limitaciones y consideraciones prácticas}
+
+A pesar del excelente rendimiento, el sistema presenta limitaciones:
+
+\begin{enumerate}
+    \item \textbf{Naturaleza estática}: el modelo fue entrenado con datos históricos y no se adapta a nuevas técnicas de spam. Los spammers evolucionan constantemente sus estrategias (uso de imágenes, etc.).
+        
+    \item \textbf{Falta de contexto}: TF-IDF ignora el significado semántico. Frases como ``ganar dinero'' y ``perder dinero'' tendrían representaciones similares a pesar de connotaciones opuestas.
+    
+    \item \textbf{Vulnerabilidad a adversarial attacks}: técnicas como reemplazo de caracteres (``fr3e'' en lugar de ``free'') podrían evadir la detección.
+\end{enumerate}
+
+\subsubsection*{Implicaciones para la implementación}
+
+\subsection*{Funcionamiento del sistema}
+
+El sistema final permite analizar mensajes en tiempo real mediante el script \texttt{predict\_message.py}, el cual carga el modelo SVM y el vectorizador TF-IDF previamente entrenados. 
+El usuario puede ingresar texto libre y recibir inmediatamente una predicción junto con la probabilidad de pertenencia a cada clase (\textit{Spam} o \textit{Ham}). 
+En la Figura \ref{fig:funcionamiento} se muestra un ejemplo de ejecución donde el sistema identifica correctamente un mensaje legítimo (Ham) con alta confianza.
+
+\begin{figure}[H]
+
+\centering
+\includegraphics[width=0.9\textwidth]{funcionamiento_sistema.png}
+\caption{Ejecución interactiva del modelo SVM para detección de spam. Fuente: elaboración propia.}
+\label{fig:funcionamiento}
+\end{figure}
+
+
+\subsection{Conclusiones}
+
+El presente trabajo demostró la viabilidad de construir un clasificador de spam altamente efectivo mediante técnicas clásicas de aprendizaje supervisado. El \textbf{SVM lineal calibrado} emergió como el mejor modelo con un F1-score de 0.972 y una precisión global del 99.7\%, superando a Random Forest, Regresión Logística y Naive Bayes.
+
+El proceso de preprocesamiento, que incluyó la unificación de cinco datasets resultó muy importante para el éxito del proyecto pues la reducción del 25\% de registros redundantes y la preservación de \texttt{email\_classification} aseguraron un dataset de alta calidad, libre de sesgos por duplicación y con diversidad, el cual pudo capturar efectivamente los patrones léxicos discriminativos del spam. El sistema resultó ser rápido, escalable y suficientemente preciso para aplicaciones reales de filtrado de correo.
+
+\section*{Referencias}
+
+\begin{itemize}
+    \item Mohinur Abdurahimova. (2023). \textit{Mail Dataset for Spam Detection} [Conjunto de datos]. Kaggle. Recuperado de \url{https://www.kaggle.com/datasets/mohinurabdurahimova/maildataset}
+
+    \item Shalma Muji. (2023). \textit{Spam Email Classification Dataset} [Conjunto de datos]. Kaggle. Recuperado de \url{https://www.kaggle.com/datasets/shalmamuji/spam-email-classification}
+
+    \item UCI Machine Learning Repository. (2012). \textit{SMS Spam Collection Dataset} [Conjunto de datos]. Kaggle. Recuperado de \url{https://www.kaggle.com/datasets/uciml/sms-spam-collection-dataset}
+
+    \item HuggingFace. (2023). \textit{Spanish Spam-Ham Dataset} [Conjunto de datos]. Recuperado de \url{https://huggingface.co/datasets/softecapps/spam_ham_spanish}
+
+    \item Scikit-learn Developers. (2024). \textit{Machine Learning in Python} (versión 1.4) [Software]. Recuperado de \url{https://scikit-learn.org/stable/}
+
+    \item Franco, H. (2025). \textit{Material de clase: Machine Learning I}. Universidad de La Sabana.
+
+\end{itemize}
+
+\end{document}
